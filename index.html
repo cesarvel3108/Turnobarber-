@@ -1,0 +1,73 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>TurnoBarber</title><link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script></head><body><main>
+<h1 id="t">TurnoBarber</h1><p class="sub" id="s">Consulta la fila antes de salir de casa.</p>
+<section class="card" id="live" hidden aria-live="polite">
+  <div class="ring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="54" fill="none" stroke="var(--line)" stroke-width="7"/><circle id="arc" cx="60" cy="60" r="54" fill="none" stroke="var(--ok)" stroke-width="7" stroke-linecap="round" stroke-dasharray="339.3" stroke-dashoffset="339.3" style="transition:stroke-dashoffset .8s ease"/></svg>
+  <div class="c"><div class="num" id="num">0</div><div class="mut" id="unit">en espera</div></div></div>
+  <div class="lv" id="lv"></div><div class="eta" id="eta"></div>
+</section>
+<section class="card" id="mine" hidden>
+  <h2 id="mt"></h2><p class="mut" id="md"></p>
+  <button id="bell" class="s" hidden>Activar avisos</button> <button id="cancel" class="s">Cancelar mi turno</button>
+  <p class="mut" id="bm"></p>
+</section>
+<section class="card" id="reg" hidden>
+  <h2>Toma tu turno</h2>
+  <input id="nombre" maxlength="30" placeholder="Tu nombre" autocomplete="given-name" aria-label="Tu nombre">
+  <div id="cortes"></div>
+  <button class="p" id="go" style="margin-top:10px">Tomar turno</button><div class="err" id="err"></div>
+</section>
+<section class="card" id="fila" hidden><h2>Fila</h2><div id="list"></div></section>
+</main>
+<script>
+const sb=supabase.createClient(CONFIG.SUPABASE_URL,CONFIG.SUPABASE_KEY),$=id=>document.getElementById(id);
+const slug=new URLSearchParams(location.search).get('b'),KEY='tb:'+slug,told=new Set();
+let D=null,sel=null,mine=null;try{mine=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const fmt=m=>m>=60?Math.floor(m/60)+' h'+(m%60?' '+Math.round(m%60)+' min':''):Math.round(m)+' min';
+const money=n=>'$'+Number(n).toLocaleString('es-MX');
+const dur=t=>t.estado==='atendiendo'?t.minutos/2:t.minutos;
+const ERR={cerrado:'La barbería está cerrada por ahora.',fila_llena:'La fila está llena. Intenta más tarde.',nombre_invalido:'Escribe tu nombre (máximo 30 letras).',corte_invalido:'Elige un corte.'};
+function aviso(k,txt){if(told.has(k))return;told.add(k);try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(e){}
+  try{if(Notification.permission==='granted')new Notification(D.nombre,{body:txt})}catch(e){}}
+function render(){
+  if(!D){$('t').textContent='No encontramos esta barbería';$('s').textContent='Revisa el enlace o pide el código QR al barbero.';return}
+  $('t').textContent=D.nombre;$('s').textContent=D.abierto?'Abierto ahora':'Cerrado por ahora';
+  const T=D.turnos,w=T.filter(t=>t.estado==='espera'),cur=T.find(t=>t.estado==='atendiendo');
+  $('live').hidden=false;$('fila').hidden=false;$('reg').hidden=!!mine||!D.abierto;
+  const lv=w.length<=4?['Poca gente','var(--ok)']:w.length<=6?['Gente moderada','var(--mid)']:['Mucha gente','var(--hi)'];
+  $('num').textContent=w.length;$('unit').textContent=w.length===1?'persona en espera':'personas en espera';
+  const arc=$('arc');arc.style.stroke=D.abierto?lv[1]:'var(--line)';arc.style.strokeDashoffset=339.3*(1-(D.abierto?Math.min(w.length/10,1):0));
+  $('lv').textContent=D.abierto?lv[0]:'Cerrado';$('lv').style.color=D.abierto?lv[1]:'var(--mut)';
+  $('eta').textContent=D.abierto?'Espera aproximada: '+fmt(T.reduce((s,t)=>s+dur(t),0))+(cur?' (hay alguien en la silla)':''):'La fila abre cuando el barbero inicia el día.';
+  const c=$('cortes');c.textContent='';if(!sel&&D.cortes[0])sel=D.cortes[0].id;
+  D.cortes.forEach(k=>{const l=el('label','opt'),i=el('input');i.type='radio';i.name='corte';i.checked=k.id===sel;i.onchange=()=>sel=k.id;
+    const a=el('span',null,k.nombre),b=el('span','mut',money(k.precio)+' · '+k.minutos+' min');l.append(i,a,b);c.append(l)});
+  const m=mine&&T.find(t=>t.id===mine.id);
+  if(mine&&!m){mine=null;try{localStorage.removeItem(KEY)}catch(e){}$('reg').hidden=!D.abierto}
+  $('mine').hidden=!m;
+  if(m){const b4=T.filter(t=>t.numero<m.numero);
+    $('bell').hidden=!('Notification' in window)||Notification.permission!=='default';
+    if(m.estado==='atendiendo'){$('mt').textContent='Es tu turno';$('md').textContent='Pasa a la silla.';aviso('t','¡Es tu turno! Pasa a la silla.')}
+    else{$('mt').textContent='Turno '+m.numero;$('md').textContent=(b4.length?'Te preceden '+b4.length+' persona'+(b4.length>1?'s':''):'Eres el siguiente')+'. Espera aproximada: '+fmt(b4.reduce((s,t)=>s+dur(t),0))+'.';
+      if(b4.length&&b4.length<=2)aviso('c'+b4.length,'Faltan '+b4.length+' turno(s) antes que tú. Ve llegando.');if(!b4.length)aviso('s','Eres el siguiente. Ya es hora de llegar.')}
+    $('bm').textContent='Los avisos llegan mientras esta página esté abierta.'}
+  const l=$('list');l.textContent='';
+  if(!T.length)l.append(el('p','mut',D.abierto?'No hay nadie en la fila. Buen momento para venir.':'La fila está vacía.'));
+  T.forEach(t=>{const r=el('div','q'+(m&&t.id===m.id?' me':'')),nm=el('div','nm',t.nombre);nm.append(el('small',null,t.corte));
+    r.append(el('div','n',t.numero),nm,el('span','mut',t.estado==='atendiendo'?'En la silla':'En espera'));l.append(r)});
+}
+async function load(){if(!slug){D=null;render();return}
+  const {data}=await sb.rpc('ver_fila',{p_slug:slug});D=data;render()}
+$('go').onclick=async()=>{const n=$('nombre').value.trim();$('err').textContent='';$('go').disabled=true;
+  const {data,error}=await sb.rpc('tomar_turno',{p_slug:slug,p_nombre:n,p_corte:sel});
+  if(error){const k=Object.keys(ERR).find(x=>(error.message||'').includes(x));$('err').textContent=ERR[k]||'No se pudo tomar el turno. Intenta de nuevo.'}
+  else{mine={id:data.id,token:data.token};try{localStorage.setItem(KEY,JSON.stringify(mine))}catch(e){}$('nombre').value=''}
+  $('go').disabled=false;load()};
+$('cancel').onclick=async()=>{if(!mine)return;await sb.rpc('cancelar_turno',{p_id:mine.id,p_token:mine.token});mine=null;try{localStorage.removeItem(KEY)}catch(e){}load()};
+$('bell').onclick=async()=>{try{await Notification.requestPermission()}catch(e){}render()};
+load();setInterval(load,8000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
+</script></body></html>

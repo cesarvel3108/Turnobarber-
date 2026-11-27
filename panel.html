@@ -1,0 +1,113 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>TurnoBarber · Panel</title><link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script></head><body><main>
+<section id="auth" hidden>
+  <h1>Panel del barbero</h1><p class="sub">Entra para manejar tu fila, tus cortes y tus ganancias.</p>
+  <div class="card"><input id="em" type="email" placeholder="Correo" autocomplete="email" aria-label="Correo">
+  <input id="pw" type="password" placeholder="Contraseña (mínimo 8 caracteres)" autocomplete="current-password" aria-label="Contraseña">
+  <button class="p" id="login" style="margin-top:10px">Entrar</button>
+  <button id="signup" style="width:100%;margin-top:8px">Crear cuenta</button><div class="err" id="aerr"></div></div>
+</section>
+<section id="setup" hidden>
+  <h1>Crea tu barbería</h1><p class="sub">Este nombre lo verán tus clientes.</p>
+  <div class="card"><input id="bn" maxlength="60" placeholder="Nombre de la barbería" aria-label="Nombre de la barbería">
+  <input id="bs" maxlength="40" placeholder="enlace-corto" aria-label="Enlace corto">
+  <p class="mut">Tu enlace será: panel/index.html?b=<span id="bsv">enlace-corto</span></p>
+  <button class="p" id="mk">Crear barbería</button><div class="err" id="serr"></div></div>
+</section>
+<section id="app" hidden>
+  <h1 id="bt"></h1><p class="sub" id="bsub"></p>
+  <div class="tabs" role="tablist"><button data-t="fila" class="on">Fila</button><button data-t="gan">Ganancias</button><button data-t="cat">Catálogo</button></div>
+  <div id="p-fila">
+    <div class="card"><div class="g2"><button class="p" id="tog"></button><button id="nxt">Llamar siguiente</button></div>
+      <button id="fin" style="width:100%;margin-top:10px">Cobrar y terminar corte</button>
+      <div id="cobro" hidden style="margin-top:12px"><p class="mut" id="cm"></p><input id="pr" type="number" inputmode="numeric" min="0" aria-label="Monto cobrado"><button class="p" id="ok">Confirmar cobro</button></div></div>
+    <div class="card"><h2>Fila</h2><div id="list"></div></div>
+    <div class="card"><h2>Agregar cliente</h2><input id="wn" maxlength="30" placeholder="Nombre" aria-label="Nombre del cliente"><select id="wc" aria-label="Corte"></select>
+      <button class="p" id="wadd" style="margin-top:8px">Agregar a la fila</button></div>
+    <div class="card"><h2>Enlace para tus clientes</h2><p class="mut" id="lk" style="word-break:break-all"></p><button id="cp" class="s">Copiar enlace</button></div>
+  </div>
+  <div id="p-gan" hidden><div class="card"><p class="mut">Ganancias de hoy</p><div class="big" id="hoy">$0</div><p class="mut" id="hc"></p><div id="por"></div></div>
+    <div class="card"><h2>Últimos 7 días</h2><div id="dias"></div></div></div>
+  <div id="p-cat" hidden><div class="card"><h2>Catálogo de cortes</h2><p class="mut">Nombre, precio en pesos y minutos aproximados.</p><div id="ced"></div>
+    <div class="g2" style="margin-top:10px"><button id="cadd">Agregar corte</button><button class="p" id="csave" style="padding:12px">Guardar catálogo</button></div><div class="err" id="cerr"></div></div></div>
+  <button id="out" class="s" style="margin-top:8px">Cerrar sesión</button>
+</section>
+</main>
+<script>
+const sb=supabase.createClient(CONFIG.SUPABASE_URL,CONFIG.SUPABASE_KEY),$=id=>document.getElementById(id);
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const money=n=>'$'+Math.round(n).toLocaleString('es-MX'),DEF=[['Escolar',50,30],['Clásico',60,30],['Remarcado',80,40],['Fade',100,50]];
+let B=null,C=[],T=[],V=[],edC=null,timer=null;
+const show=v=>['auth','setup','app'].forEach(k=>$(k).hidden=k!==v);
+const slugify=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40);
+const dkey=d=>new Date(d).toLocaleDateString('sv');
+
+async function boot(){const {data:{session}}=await sb.auth.getSession();if(!session){clearInterval(timer);show('auth');return}
+  const {data:b}=await sb.from('barberias').select('*').maybeSingle();
+  if(!b){show('setup');return}B=b;show('app');await load();clearInterval(timer);timer=setInterval(load,8000)}
+async function cred(signup){const email=$('em').value.trim(),password=$('pw').value;$('aerr').textContent='';
+  const r=signup?await sb.auth.signUp({email,password}):await sb.auth.signInWithPassword({email,password});
+  if(r.error){$('aerr').textContent=r.error.message.includes('Invalid login')?'Correo o contraseña incorrectos.':r.error.message.includes('least')?'La contraseña debe tener al menos 8 caracteres.':'No se pudo continuar: '+r.error.message;return}
+  if(signup&&!r.data.session){$('aerr').textContent='Cuenta creada. Revisa tu correo para confirmarla y luego entra.';return}boot()}
+$('login').onclick=()=>cred(false);$('signup').onclick=()=>cred(true);
+$('out').onclick=async()=>{await sb.auth.signOut();B=null;boot()};
+$('bn').oninput=()=>{$('bs').value=slugify($('bn').value);$('bsv').textContent=$('bs').value||'enlace-corto'};
+$('bs').oninput=()=>$('bsv').textContent=$('bs').value||'enlace-corto';
+$('mk').onclick=async()=>{$('serr').textContent='';const nombre=$('bn').value.trim(),slug=slugify($('bs').value),{data:{user}}=await sb.auth.getUser();
+  if(!nombre||slug.length<3){$('serr').textContent='Escribe un nombre y un enlace de al menos 3 caracteres.';return}
+  const {data:b,error}=await sb.from('barberias').insert({nombre,slug,owner_id:user.id}).select().single();
+  if(error){$('serr').textContent=error.code==='23505'?'Ese enlace ya está en uso. Prueba con otro.':'No se pudo crear la barbería.';return}
+  await sb.from('cortes').insert(DEF.map(([nombre,precio,minutos])=>({barberia_id:b.id,nombre,precio,minutos})));boot()};
+
+async function load(){const d0=new Date();d0.setDate(d0.getDate()-6);d0.setHours(0,0,0,0);
+  const [c,t,v,b]=await Promise.all([sb.from('cortes').select('*').eq('barberia_id',B.id).eq('activo',true).order('precio'),
+    sb.from('turnos').select('*').eq('barberia_id',B.id).order('numero'),
+    sb.from('ventas').select('*').eq('barberia_id',B.id).gte('created_at',d0.toISOString()),
+    sb.from('barberias').select('*').eq('id',B.id).single()]);
+  if(c.error||t.error||v.error)return;C=c.data;T=t.data;V=v.data;if(b.data)B=b.data;if(!edC){edC=C.map(x=>({...x}));drawEd()}render()}
+function render(){
+  $('bt').textContent=B.nombre;$('bsub').textContent=B.abierto?'Abierto. Tus clientes pueden tomar turno.':'Cerrado. Abre para recibir turnos.';
+  const w=T.filter(t=>t.estado==='espera'),cur=T.find(t=>t.estado==='atendiendo');
+  $('tog').textContent=B.abierto?'Cerrar negocio':'Abrir negocio';$('nxt').disabled=!B.abierto||!!cur||!w.length;$('fin').disabled=!cur;
+  const l=$('list');l.textContent='';if(!T.length)l.append(el('p','mut','No hay nadie en la fila.'));
+  T.forEach(t=>{const r=el('div','q'),nm=el('div','nm',t.nombre);nm.append(el('small',null,t.corte_nombre+' · '+money(t.precio)));
+    const x=el('button','s','Quitar');x.onclick=async()=>{await sb.from('turnos').delete().eq('id',t.id);load()};
+    r.append(el('div','n',t.numero),nm,el('span','mut',t.estado==='atendiendo'?'En silla':'Espera'),x);l.append(r)});
+  const wc=$('wc'),v=wc.value;wc.textContent='';C.forEach(k=>{const o=el('option',null,k.nombre+' · '+money(k.precio));o.value=k.id;wc.append(o)});if(v)wc.value=v;
+  $('lk').textContent=new URL('index.html?b='+B.slug,location.href).href;
+  const hoy=V.filter(x=>dkey(x.created_at)===dkey(Date.now())),tot=hoy.reduce((s,x)=>s+Number(x.monto),0);
+  $('hoy').textContent=money(tot);$('hc').textContent=hoy.length+(hoy.length===1?' corte':' cortes')+(hoy.length?' · promedio '+money(tot/hoy.length):'');
+  const por={};hoy.forEach(x=>{por[x.corte_nombre]=por[x.corte_nombre]||[0,0];por[x.corte_nombre][0]++;por[x.corte_nombre][1]+=Number(x.monto)});
+  const p=$('por');p.textContent='';Object.entries(por).forEach(([k,[n,m]])=>{const s=el('div','st');s.append(el('span',null,k+' × '+n),el('span',null,money(m)));p.append(s)});
+  const dd={};V.forEach(x=>{const k=dkey(x.created_at);dd[k]=dd[k]||[0,0];dd[k][0]++;dd[k][1]+=Number(x.monto)});
+  const ds=$('dias');ds.textContent='';Object.keys(dd).sort().reverse().forEach(k=>{const s=el('div','st');s.append(el('span',null,k+' ('+dd[k][0]+' cortes)'),el('span',null,money(dd[k][1])));ds.append(s)});
+}
+$('tog').onclick=async()=>{if(B.abierto)await sb.from('turnos').delete().eq('barberia_id',B.id);
+  await sb.from('barberias').update({abierto:!B.abierto}).eq('id',B.id);load()};
+$('nxt').onclick=async()=>{const n=T.find(t=>t.estado==='espera');if(n)await sb.from('turnos').update({estado:'atendiendo'}).eq('id',n.id);load()};
+$('fin').onclick=()=>{const c=T.find(t=>t.estado==='atendiendo');if(!c)return;$('cm').textContent=c.nombre+' · '+c.corte_nombre;$('pr').value=c.precio;$('cobro').hidden=false};
+$('ok').onclick=async()=>{const c=T.find(t=>t.estado==='atendiendo'),m=+$('pr').value;if(!c||!(m>=0))return;
+  const {error}=await sb.from('ventas').insert({barberia_id:B.id,corte_nombre:c.corte_nombre,monto:m});if(error)return;
+  await sb.from('turnos').delete().eq('id',c.id);$('cobro').hidden=true;load()};
+$('wadd').onclick=async()=>{const nombre=$('wn').value.trim(),k=C.find(x=>x.id===$('wc').value);if(!nombre||!k)return;
+  await sb.from('turnos').insert({barberia_id:B.id,nombre,corte_id:k.id,corte_nombre:k.nombre,precio:k.precio,minutos:k.minutos});$('wn').value='';load()};
+$('cp').onclick=()=>navigator.clipboard&&navigator.clipboard.writeText($('lk').textContent);
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));
+  ['fila','gan','cat'].forEach(k=>$('p-'+k).hidden=k!==b.dataset.t)});
+function drawEd(){const c=$('ced');c.textContent='';edC.forEach((x,i)=>{const r=el('div','ed'),a=el('input'),p=el('input'),m=el('input'),d=el('button','s','✕');
+  a.value=x.nombre;a.oninput=()=>x.nombre=a.value;a.setAttribute('aria-label','Nombre del corte');
+  p.type=m.type='number';p.value=x.precio;m.value=x.minutos;p.oninput=()=>x.precio=+p.value;m.oninput=()=>x.minutos=+m.value;
+  p.setAttribute('aria-label','Precio');m.setAttribute('aria-label','Minutos');d.setAttribute('aria-label','Quitar corte');d.onclick=()=>{edC.splice(i,1);drawEd()};
+  r.append(a,p,m,d);c.append(r)})}
+$('cadd').onclick=()=>{edC.push({nombre:'',precio:0,minutos:30});drawEd()};
+$('csave').onclick=async()=>{$('cerr').textContent='';const ok=edC.filter(x=>x.nombre.trim());if(!ok.length){$('cerr').textContent='Deja al menos un corte.';return}
+  const keep=ok.filter(x=>x.id).map(x=>x.id),gone=C.filter(x=>!keep.includes(x.id)).map(x=>x.id);
+  if(gone.length)await sb.from('cortes').update({activo:false}).in('id',gone);
+  await Promise.all(ok.filter(x=>x.id).map(x=>sb.from('cortes').update({nombre:x.nombre.trim(),precio:x.precio||0,minutos:x.minutos||30}).eq('id',x.id)));
+  const nuevos=ok.filter(x=>!x.id).map(x=>({barberia_id:B.id,nombre:x.nombre.trim(),precio:x.precio||0,minutos:x.minutos||30}));
+  if(nuevos.length)await sb.from('cortes').insert(nuevos);edC=null;load()};
+boot();
+</script></body></html>
