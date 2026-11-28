@@ -14,7 +14,7 @@
   <h1>Crea tu barbería</h1><p class="sub">Este nombre lo verán tus clientes.</p>
   <div class="card"><input id="bn" maxlength="60" placeholder="Nombre de la barbería" aria-label="Nombre de la barbería">
   <input id="bs" maxlength="40" placeholder="enlace-corto" aria-label="Enlace corto">
-  <p class="mut">Tu enlace será: panel/index.html?b=<span id="bsv">enlace-corto</span></p>
+  <p class="mut" style="word-break:break-all">Tu enlace será: <span id="bbase"></span>?b=<span id="bsv">enlace-corto</span></p>
   <button class="p" id="mk">Crear barbería</button><div class="err" id="serr"></div></div>
 </section>
 <section id="app" hidden>
@@ -48,12 +48,13 @@ const dkey=d=>new Date(d).toLocaleDateString('sv');
 async function boot(){const {data:{session}}=await sb.auth.getSession();if(!session){clearInterval(timer);show('auth');return}
   const {data:b}=await sb.from('barberias').select('*').maybeSingle();
   if(!b){show('setup');return}B=b;show('app');await load();clearInterval(timer);timer=setInterval(load,8000)}
-async function cred(signup){const email=$('em').value.trim(),password=$('pw').value;$('aerr').textContent='';
-  const r=signup?await sb.auth.signUp({email,password}):await sb.auth.signInWithPassword({email,password});
+async function cred(signup){const email=$('em').value.trim(),password=$('pw').value;$('aerr').textContent='';$('aerr').style.color='';
+  const r=signup?await sb.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname}}):await sb.auth.signInWithPassword({email,password});
   if(r.error){$('aerr').textContent=r.error.message.includes('Invalid login')?'Correo o contraseña incorrectos.':r.error.message.includes('least')?'La contraseña debe tener al menos 8 caracteres.':'No se pudo continuar: '+r.error.message;return}
-  if(signup&&!r.data.session){$('aerr').textContent='Cuenta creada. Revisa tu correo para confirmarla y luego entra.';return}boot()}
+  if(signup&&!r.data.session){$('aerr').style.color='var(--ok)';$('aerr').textContent='Cuenta creada. Revisa tu correo para confirmarla y luego entra.';return}boot()}
 $('login').onclick=()=>cred(false);$('signup').onclick=()=>cred(true);
 $('out').onclick=async()=>{await sb.auth.signOut();B=null;boot()};
+$('bbase').textContent=new URL('index.html',location.href).href;
 $('bn').oninput=()=>{$('bs').value=slugify($('bn').value);$('bsv').textContent=$('bs').value||'enlace-corto'};
 $('bs').oninput=()=>$('bsv').textContent=$('bs').value||'enlace-corto';
 $('mk').onclick=async()=>{$('serr').textContent='';const nombre=$('bn').value.trim(),slug=slugify($('bs').value),{data:{user}}=await sb.auth.getUser();
@@ -83,7 +84,7 @@ function render(){
   const por={};hoy.forEach(x=>{por[x.corte_nombre]=por[x.corte_nombre]||[0,0];por[x.corte_nombre][0]++;por[x.corte_nombre][1]+=Number(x.monto)});
   const p=$('por');p.textContent='';Object.entries(por).forEach(([k,[n,m]])=>{const s=el('div','st');s.append(el('span',null,k+' × '+n),el('span',null,money(m)));p.append(s)});
   const dd={};V.forEach(x=>{const k=dkey(x.created_at);dd[k]=dd[k]||[0,0];dd[k][0]++;dd[k][1]+=Number(x.monto)});
-  const ds=$('dias');ds.textContent='';Object.keys(dd).sort().reverse().forEach(k=>{const s=el('div','st');s.append(el('span',null,k+' ('+dd[k][0]+' cortes)'),el('span',null,money(dd[k][1])));ds.append(s)});
+  const ds=$('dias');ds.textContent='';Object.keys(dd).sort().reverse().forEach(k=>{const s=el('div','st');s.append(el('span',null,k+' ('+dd[k][0]+(dd[k][0]===1?' corte)':' cortes)')),el('span',null,money(dd[k][1])));ds.append(s)});
 }
 $('tog').onclick=async()=>{if(B.abierto)await sb.from('turnos').delete().eq('barberia_id',B.id);
   await sb.from('barberias').update({abierto:!B.abierto}).eq('id',B.id);load()};

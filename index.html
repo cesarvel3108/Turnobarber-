@@ -21,6 +21,7 @@
   <button class="p" id="go" style="margin-top:10px">Tomar turno</button><div class="err" id="err"></div>
 </section>
 <section class="card" id="fila" hidden><h2>Fila</h2><div id="list"></div></section>
+<p id="home" class="mut" hidden><a href="panel.html" style="color:inherit">¿Eres barbero? Entra al panel</a></p>
 </main>
 <script>
 const sb=supabase.createClient(CONFIG.SUPABASE_URL,CONFIG.SUPABASE_KEY),$=id=>document.getElementById(id);
@@ -34,6 +35,7 @@ const ERR={cerrado:'La barbería está cerrada por ahora.',fila_llena:'La fila e
 function aviso(k,txt){if(told.has(k))return;told.add(k);try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(e){}
   try{if(Notification.permission==='granted')new Notification(D.nombre,{body:txt})}catch(e){}}
 function render(){
+  if(!D&&!slug){$('t').textContent='TurnoBarber';$('s').textContent='Pide el enlace o el código QR de tu barbería para ver su fila y tomar turno.';$('home').hidden=false;return}
   if(!D){$('t').textContent='No encontramos esta barbería';$('s').textContent='Revisa el enlace o pide el código QR al barbero.';return}
   $('t').textContent=D.nombre;$('s').textContent=D.abierto?'Abierto ahora':'Cerrado por ahora';
   const T=D.turnos,w=T.filter(t=>t.estado==='espera'),cur=T.find(t=>t.estado==='atendiendo');
